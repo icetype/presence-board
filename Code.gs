@@ -32,8 +32,9 @@ function getScriptCache_() {
 /********************
  * Submission control
  ********************/
-// Fail fast rather than building a waiting queue behind a long-running save.
-const LOCK_TRY_TIMEOUT_MS = 1000;
+// Reads can retry on the next poll. Give an explicit tablet save more time.
+const READ_LOCK_TIMEOUT_MS = 1000;
+const SAVE_LOCK_TIMEOUT_MS = 5000;
 
 // Administrative synchronization is rare, so it can wait briefly for an active save to finish.
 const MAINTENANCE_LOCK_TRY_TIMEOUT_MS = 5000;
@@ -47,21 +48,13 @@ function doGet(e) {
   const hasTerminal = !!terminalName;
 
   const tpl = HtmlService.createTemplateFromFile('Index');
-  const appUrl = ScriptApp.getService().getUrl();
-  tpl.initialTerminalName = terminalName;
   tpl.hasTerminal = hasTerminal;
-  tpl.appUrl = appUrl;
-  tpl.appUrlRaw = toScriptJsonLiteral_(appUrl);
-
   if (hasTerminal) {
-    try {
-      tpl.initialDataRaw = toScriptJsonLiteral_(getInitialData(terminalName));
-    } catch (err) {
-      tpl.initialDataRaw = toScriptJsonLiteral_({ error: String(err) });
-    }
+    tpl.initialDataRaw = toScriptJsonLiteral_(getCachedInitialData_(terminalName));
   } else {
-    tpl.initialDataRaw = 'null';
+    tpl.appUrlRaw = toScriptJsonLiteral_(ScriptApp.getService().getUrl());
   }
+
   tpl.initialTerminalNameRaw = toScriptJsonLiteral_(terminalName);
 
   return tpl
@@ -83,7 +76,29 @@ function toScriptJsonLiteral_(value) {
   });
 }
 
-function getInitialData(terminalName) {
+// Keep sheet reads and lock waits out of the HTML request on a cache miss.
+function getCachedInitialData_(terminalName) {
+  try {
+    terminalName = validateTerminalName_(terminalName);
+    const cached = getScriptCache_().getAll([
+      USERS_CACHE_KEY, LOCATIONS_CACHE_KEY, PRESENCE_SNAPSHOT_CACHE_KEY
+    ]);
+    if (!cached[USERS_CACHE_KEY] || !cached[LOCATIONS_CACHE_KEY] ||
+        !cached[PRESENCE_SNAPSHOT_CACHE_KEY]) return null;
+    return {
+      users: JSON.parse(cached[USERS_CACHE_KEY]),
+      locations: JSON.parse(cached[LOCATIONS_CACHE_KEY]),
+      presence: JSON.parse(cached[PRESENCE_SNAPSHOT_CACHE_KEY]),
+      terminalName,
+      saveGeneration: getSaveGeneration_(terminalName)
+    };
+  } catch (err) {
+    console.warn('Initial data unavailable during page load: ' + String(err));
+    return null;
+  }
+}
+
+function getInitialData(terminalName, pendingGenerations) {
   terminalName = validateTerminalName_(terminalName);
 
   const users = getUsers_();
@@ -93,6 +108,9 @@ function getInitialData(terminalName) {
     users: users,
     locations: locations,
     terminalName: terminalName,
+    saveGeneration: Array.isArray(pendingGenerations) && pendingGenerations.length
+      ? retireSaveGeneration_(terminalName, pendingGenerations)
+      : getSaveGeneration_(terminalName),
     presence: getPresenceData_(users, locations)
   };
 }
@@ -108,19 +126,62 @@ function getPresenceData_(users, locations) {
   const cached = getPresenceSnapshotCache_();
   if (cached) return cached;
 
-  ensureCurrentPresenceSheet_();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(READ_LOCK_TIMEOUT_MS)) {
+    throw new Error('Presence data is being updated. Please try again shortly.');
+  }
 
-  users = users || getUsers_();
-  locations = locations || getLocations_();
+  try {
+    // A save may have filled the cache while this request waited for the lock.
+    const latest = getPresenceSnapshotCache_();
+    if (latest) return latest;
 
-  const currentMap = getCurrentPresenceMap_();
-  const presence = buildPresenceFromCurrent_(users, currentMap, locations);
-
-  putPresenceSnapshotCache_(presence);
-  return presence;
+    ensureCurrentPresenceSheet_();
+    users = users || getUsers_();
+    locations = locations || getLocations_();
+    const presence = buildPresenceFromCurrent_(users, getCurrentPresenceMap_(), locations);
+    SpreadsheetApp.flush();
+    putPresenceSnapshotCache_(presence);
+    return presence;
+  } finally {
+    lock.releaseLock();
+  }
 }
 
-function saveLocation(username, locationId, terminalName) {
+// A terminal generation lets a reconnect retire a lost request before accepting
+// a new choice. Only recovery writes a property, one per terminal.
+function getSaveGeneration_(terminalName) {
+  return PropertiesService.getScriptProperties().getProperty('save_generation_' + terminalName) || '';
+}
+
+function retireSaveGeneration_(terminalName, generations) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(SAVE_LOCK_TIMEOUT_MS)) throw new Error('Save still in progress.');
+  let current;
+  try {
+    current = getSaveGeneration_(terminalName);
+    if (generations.includes(current)) {
+      current = Utilities.getUuid();
+      PropertiesService.getScriptProperties().setProperty('save_generation_' + terminalName, current);
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  return current;
+}
+
+function reconcileTerminalSave(terminalName, generation) {
+  terminalName = validateTerminalName_(terminalName);
+  if (typeof generation !== 'string') throw new Error('Missing save generation.');
+  const current = retireSaveGeneration_(terminalName, [generation]);
+  return { generation: current, presence: getPresenceData() };
+}
+
+function saveLocation(username, locationId, terminalName, generation) {
+  return saveLocation_(username, locationId, terminalName, false, generation).result;
+}
+
+function saveLocation_(username, locationId, terminalName, skipUnchanged, generation) {
   username = String(username || '').trim();
   locationId = String(locationId || '').trim();
   terminalName = validateTerminalName_(terminalName);
@@ -135,50 +196,84 @@ function saveLocation(username, locationId, terminalName) {
   const location = locations.find(l => l.id === locationId);
   if (!location) throw new Error(`Invalid location_id: ${locationId}`);
 
-  const now = new Date();
-
   const lock = LockService.getScriptLock();
-  const locked = lock.tryLock(LOCK_TRY_TIMEOUT_MS);
-
-  if (!locked) {
+  if (!lock.tryLock(SAVE_LOCK_TIMEOUT_MS)) {
     throw new Error(
       'ほかの保存処理と重なったため、今回は保存されませんでした。少し待ってから、もう一度操作してください。\n' +
       'This action was not saved because another save was in progress. Please wait a moment and try again.'
     );
   }
 
-  let presence;
+  let currentCommitted = false;
   try {
-    upsertCurrentPresenceFast_(now, user, location, terminalName);
-    presence = updatePresenceSnapshotCache_(users, locations, user, location.id);
+    if (generation !== undefined) {
+      const current = getSaveGeneration_(terminalName);
+      if (current !== generation) {
+        return { changed: false, result: { ok: false, reason: 'superseded', generation: current } };
+      }
+    }
+    const target = getCurrentPresenceTarget_(username);
+    if (skipUnchanged && target.existingRow &&
+        String(target.existingRow[target.colMap.locId] || '').trim() === location.id) {
+      return { changed: false, result: null };
+    }
+
+    const previousPresence = getPresenceSnapshotCache_();
+    // Invalidate before writing: cache failures must not leave an old snapshot
+    // available after the spreadsheet has changed.
+    getScriptCache_().remove(PRESENCE_SNAPSHOT_CACHE_KEY);
+    const now = new Date();
+    upsertCurrentPresenceFast_(now, user, location, terminalName, target);
+    SpreadsheetApp.flush();
+    currentCommitted = true;
+
+    // Keep log creation/appending inside the lock so recovery cannot run
+    // between a presence save and its corresponding log append.
+    let logConfirmed = true;
+    try {
+      try {
+        appendLog_(now, user, location, terminalName);
+      } finally {
+        SpreadsheetApp.flush();
+      }
+    } catch (logErr) {
+      logConfirmed = false;
+      console.error(JSON.stringify({
+        event: 'appendLog_failed_after_presence_saved',
+        username: user.username,
+        locationId: location.id,
+        terminalName: terminalName,
+        message: String(logErr)
+      }));
+    }
+
+    const presence = updatePresenceSnapshotCache_(
+      users, locations, user, location.id, previousPresence
+    );
+    return {
+      changed: true,
+      result: {
+        ok: true,
+        logConfirmed,
+        saved: {
+          username: user.username,
+          nameJa: user.nameJa,
+          nameEn: user.nameEn,
+          locationJa: location.ja,
+          locationEn: location.en,
+          terminalName: terminalName
+        },
+        presence: presence
+      }
+    };
   } finally {
-    lock.releaseLock();
+    // Sheet creation can leave pending writes even if the presence update failed.
+    try {
+      if (!currentCommitted) SpreadsheetApp.flush();
+    } finally {
+      lock.releaseLock();
+    }
   }
-
-  try {
-    appendLog_(now, user, location, terminalName);
-  } catch (logErr) {
-    console.error(JSON.stringify({
-      event: 'appendLog_failed_after_presence_saved',
-      username: user.username,
-      locationId: location.id,
-      terminalName: terminalName,
-      message: String(logErr)
-    }));
-  }
-
-  return {
-    ok: true,
-    saved: {
-      username: user.username,
-      nameJa: user.nameJa,
-      nameEn: user.nameEn,
-      locationJa: location.ja,
-      locationEn: location.en,
-      terminalName: terminalName
-    },
-    presence: presence
-  };
 }
 
 
@@ -354,6 +449,12 @@ function getOrCreateMonthlyLogSheet_(dateObj) {
   return sh;
 }
 
+function getLogColumnIndexes_(sh, headers) {
+  const indexes = getLogLikeHeader_('timestamp').map(name => headers.indexOf(name));
+  if (indexes.includes(-1)) throw new Error(sh.getName() + ': required log columns are missing.');
+  return indexes;
+}
+
 function appendLog_(now, user, location, terminalName) {
   const sh = getOrCreateMonthlyLogSheet_(now);
 
@@ -368,7 +469,11 @@ function appendLog_(now, user, location, terminalName) {
     terminalName
   ];
 
-  sh.appendRow(row);
+  const headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  const indexes = getLogColumnIndexes_(sh, headers);
+  const values = new Array(headers.length).fill('');
+  indexes.forEach((column, i) => { values[column] = row[i]; });
+  sh.appendRow(values);
 }
 
 /********************
@@ -509,52 +614,49 @@ function buildCurrentPresenceRowValues_(headers, existingRow, now, user, locatio
   return rowValues;
 }
 
-function upsertCurrentPresenceFast_(now, user, location, terminalName) {
+function getCurrentPresenceTarget_(username) {
   const sh = ensureCurrentPresenceSheet_();
   const lastColumn = sh.getLastColumn();
   const headers = sh.getRange(1, 1, 1, lastColumn).getValues()[0];
   const colMap = getCurrentPresenceColumnMap_(headers);
-  const row = findCurrentPresenceRow_(sh, user.username, colMap.user + 1);
+  const row = findCurrentPresenceRow_(sh, username, colMap.user + 1);
+  const existingRow = row ? sh.getRange(row, 1, 1, lastColumn).getValues()[0] : null;
+  return { sh, lastColumn, headers, colMap, row, existingRow };
+}
 
-  if (row) {
-    const existingRow = sh.getRange(row, 1, 1, lastColumn).getValues()[0];
-    const rowValues = buildCurrentPresenceRowValues_(
-      headers,
-      existingRow,
-      now,
-      user,
-      location,
-      terminalName
-    );
-    sh.getRange(row, 1, 1, lastColumn).setValues([rowValues]);
-    return;
-  }
-
+function upsertCurrentPresenceFast_(now, user, location, terminalName, target) {
+  target = target || getCurrentPresenceTarget_(user.username);
   const rowValues = buildCurrentPresenceRowValues_(
-    headers,
-    null,
-    now,
-    user,
-    location,
-    terminalName
+    target.headers, target.existingRow, now, user, location, terminalName
   );
-  sh.getRange(sh.getLastRow() + 1, 1, 1, lastColumn).setValues([rowValues]);
+  const row = target.row || target.sh.getLastRow() + 1;
+  target.sh.getRange(row, 1, 1, target.lastColumn).setValues([rowValues]);
 }
 
 /********************
  * Presence snapshot cache
  ********************/
 function getPresenceSnapshotCache_() {
-  const cached = getScriptCache_().get(PRESENCE_SNAPSHOT_CACHE_KEY);
-  return cached ? JSON.parse(cached) : null;
+  try {
+    const cached = getScriptCache_().get(PRESENCE_SNAPSHOT_CACHE_KEY);
+    return cached ? JSON.parse(cached) : null;
+  } catch (err) {
+    console.warn('Presence cache read failed: ' + String(err));
+    return null;
+  }
 }
 
 function putPresenceSnapshotCache_(presence) {
-  getScriptCache_().put(
-    PRESENCE_SNAPSHOT_CACHE_KEY,
-    JSON.stringify(presence || []),
-    PRESENCE_SNAPSHOT_TTL_SEC
-  );
+  try {
+    getScriptCache_().put(
+      PRESENCE_SNAPSHOT_CACHE_KEY,
+      JSON.stringify(presence || []),
+      PRESENCE_SNAPSHOT_TTL_SEC
+    );
+  } catch (err) {
+    // The caller still returns the computed snapshot. The next read rebuilds it.
+    console.warn('Presence cache write failed: ' + String(err));
+  }
 }
 
 function dedupeMembersByUsername_(members) {
@@ -566,9 +668,8 @@ function dedupeMembersByUsername_(members) {
   });
 }
 
-function updatePresenceSnapshotCache_(users, locations, savedUser, savedLocationId) {
-  const presence =
-    getPresenceSnapshotCache_() ||
+function updatePresenceSnapshotCache_(users, locations, savedUser, savedLocationId, previousPresence) {
+  const presence = previousPresence ||
     buildPresenceFromCurrent_(users, getCurrentPresenceMap_(), locations);
 
   const groupsByLocation = new Map(presence.map(group => [group.locationId, group]));
@@ -678,19 +779,21 @@ function syncCurrentPresenceWithUsers_() {
     });
 
     if (removed > 0 || renamed > 0) {
-      const bodyRange = sh.getRange(2, 1, values.length - 1, values[0].length);
-      bodyRange.clearContent();
-
-      if (nextRows.length > 0) {
-        sh.getRange(2, 1, nextRows.length, nextRows[0].length).setValues(nextRows);
-      }
+      const width = values[0].length;
+      while (nextRows.length < values.length - 1) nextRows.push(new Array(width).fill(''));
+      sh.getRange(2, 1, nextRows.length, width).setValues(nextRows);
     }
 
     getScriptCache_().remove(PRESENCE_SNAPSHOT_CACHE_KEY);
 
     return { removed: removed, renamed: renamed };
   } finally {
-    lock.releaseLock();
+    try {
+      SpreadsheetApp.flush();
+      getScriptCache_().remove(PRESENCE_SNAPSHOT_CACHE_KEY);
+    } finally {
+      lock.releaseLock();
+    }
   }
 }
 
@@ -748,64 +851,83 @@ function getRecentMonthlyLogSheetNames_(baseDate, monthCount) {
   return names;
 }
 
-function rebuildCurrentPresenceFromLogs() {
-  ensureCurrentPresenceSheet_();
-  clearCaches_();
+function rebuildCurrentPresenceFromLogs_() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(MAINTENANCE_LOCK_TRY_TIMEOUT_MS)) {
+    throw new Error('Could not rebuild current_presence because another save operation is still in progress.');
+  }
 
-  const users = getUsers_();
-  const userMap = new Map(users.map(u => [u.username, u]));
-  const ss = getSpreadsheet_();
-  const currentSh = ss.getSheetByName(SHEET_CURRENT);
+  try {
+    ensureCurrentPresenceSheet_();
+    clearCaches_();
 
-  const targetSheetNames = new Set(getRecentMonthlyLogSheetNames_(new Date(), 2));
-  const logSheets = ss.getSheets()
-    .filter(s => targetSheetNames.has(s.getName()))
-    .sort((a, b) => a.getName().localeCompare(b.getName()));
+    const users = getUsers_();
+    const userMap = new Map(users.map(u => [u.username, u]));
+    const ss = getSpreadsheet_();
+    const currentSh = ss.getSheetByName(SHEET_CURRENT);
 
-  const header = getLogLikeHeader_('updated_at');
-  const latestByUser = new Map();
+    const targetSheetNames = new Set(getRecentMonthlyLogSheetNames_(new Date(), 2));
+    const logSheets = ss.getSheets()
+      .filter(s => targetSheetNames.has(s.getName()))
+      .sort((a, b) => a.getName().localeCompare(b.getName()));
 
-  logSheets.forEach(logSh => {
-    const logValues = logSh.getDataRange().getValues();
-    if (logValues.length <= 1) return;
+    const header = getLogLikeHeader_('updated_at');
+    const latestByUser = new Map();
 
-    const headerRow = logValues[0];
-    const colMap = {
-      ts: headerRow.indexOf('timestamp'),
-      user: headerRow.indexOf('username')
-    };
+    logSheets.forEach(logSh => {
+      const logValues = logSh.getDataRange().getValues();
+      if (logValues.length <= 1) return;
 
-    if (colMap.ts < 0 || colMap.user < 0) return;
+      const columns = getLogColumnIndexes_(logSh, logValues[0]);
 
-    logValues.slice(1).forEach(r => {
-      const username = String(r[colMap.user] || '').trim();
-      if (!username || !userMap.has(username)) return;
+      logValues.slice(1).forEach((r, i) => {
+        const row = columns.map(col => r[col]);
+        const username = String(row[1] || '').trim();
+        if (!username || !userMap.has(username)) return;
 
-      const ts = new Date(r[colMap.ts]).getTime();
-      if (!Number.isFinite(ts)) return;
-
-      if (!latestByUser.has(username) || ts > latestByUser.get(username).ts) {
-        const row = r.slice(0, header.length);
-        latestByUser.set(username, { ts: ts, row: row });
-      }
+        const ts = row[0] ? new Date(row[0]).getTime() : NaN;
+        if (!Number.isFinite(ts) || !String(row[4] || '').trim()) {
+          throw new Error(logSh.getName() + ' row ' + (i + 2) + ': invalid timestamp or location.');
+        }
+        if (!latestByUser.has(username) || ts >= latestByUser.get(username).ts) {
+          latestByUser.set(username, { ts, row });
+        }
+      });
     });
-  });
 
-  currentSh.clearContents();
-  currentSh.getRange(1, 1, 1, header.length).setValues([header]);
-  currentSh.getRange('A:A').setNumberFormat(DATETIME_DISPLAY_FORMAT);
-
-  const rebuiltRows = users
-    .map(u => latestByUser.get(u.username)?.row)
-    .filter(Boolean);
-
-  if (rebuiltRows.length > 0) {
-    currentSh.getRange(2, 1, rebuiltRows.length, header.length).setValues(rebuiltRows);
+    if (!latestByUser.size) throw new Error('直近2か月のログに復旧できる記録がありません。');
+    const rebuiltRows = [header];
+    for (const user of users) {
+      const latest = latestByUser.get(user.username);
+      if (latest) rebuiltRows.push(latest.row);
+    }
+    // Replace the rectangular contents in one write, including any old trailing cells.
+    const width = Math.max(currentSh.getLastColumn(), header.length);
+    const height = Math.max(currentSh.getLastRow(), rebuiltRows.length);
+    const replacement = Array.from({ length: height }, (_, i) => {
+      const row = rebuiltRows[i] || [];
+      return row.concat(new Array(width - row.length).fill(''));
+    });
+    currentSh.getRange(1, 1, height, width).setValues(replacement);
+    currentSh.getRange('A:A').setNumberFormat(DATETIME_DISPLAY_FORMAT);
+  } finally {
+    try {
+      SpreadsheetApp.flush();
+      getScriptCache_().remove(PRESENCE_SNAPSHOT_CACHE_KEY);
+    } finally {
+      lock.releaseLock();
+    }
   }
 }
 
 function rebuildCurrentPresenceFromLogsAndNotify_() {
-  rebuildCurrentPresenceFromLogs();
+  const ui = SpreadsheetApp.getUi();
+  const choice = ui.alert('ログから復旧 / Restore from logs',
+    '直近2か月のログで在室一覧を置き換えます。この期間に記録のない人の現在地は消去されます。続けますか？\n' +
+    'Replace current status using the last two months of logs? People without a record in that period will have no location.',
+    ui.ButtonSet.YES_NO);
+  if (choice !== ui.Button.YES) return;
+  rebuildCurrentPresenceFromLogs_();
   SpreadsheetApp.getUi().alert(
     '完了 / Complete',
     'current_presence を logs_ シートの直近2ヶ月分から再構築しました。\ncurrent_presence has been rebuilt from logs_ sheets.',
@@ -998,9 +1120,9 @@ function setupNotificationTrigger_() {
   if (timeRes.getSelectedButton() !== ui.Button.OK) return;
 
   const timeStr = timeRes.getResponseText().trim();
-  const timeNum = parseInt(timeStr, 10);
+  const timeNum = Number(timeStr);
 
-  if (isNaN(timeNum) || timeNum < 0 || timeNum > 23) {
+  if (!/^\d{1,2}$/.test(timeStr) || timeNum > 23) {
     ui.alert(
       'Error',
       '0〜23の数字を正しく入力してください。\nPlease enter a valid number between 0 and 23.',
@@ -1009,25 +1131,22 @@ function setupNotificationTrigger_() {
     return;
   }
 
-  deleteNotificationTrigger_(true);
-
+  const oldTriggers = getNotificationTriggers_();
   const props = PropertiesService.getScriptProperties();
-  props.setProperties({
-    NOTIFY_EMAIL: email,
-    AWAY_LOCATION_IDS: awayIds.join(',')
-  });
-
+  let replacement;
   try {
-    ScriptApp.newTrigger('checkAndNotifyPresence')
+    replacement = ScriptApp.newTrigger('checkAndNotifyPresence')
       .timeBased()
       .inTimezone('Asia/Tokyo')
       .atHour(timeNum)
       .everyDays(1)
       .create();
+    props.setProperties({
+      NOTIFY_EMAIL: email,
+      AWAY_LOCATION_IDS: awayIds.join(',')
+    });
   } catch (err) {
-    props.deleteProperty('NOTIFY_EMAIL');
-    props.deleteProperty('AWAY_LOCATION_IDS');
-
+    if (replacement) ScriptApp.deleteTrigger(replacement);
     ui.alert(
       'Error',
       '通知タイマーの作成に失敗しました。\n' +
@@ -1040,6 +1159,8 @@ function setupNotificationTrigger_() {
     return;
   }
 
+  oldTriggers.forEach(trigger => ScriptApp.deleteTrigger(trigger));
+
   const successMsg =
     `設定完了 / Setup Complete\n\n` +
     `時間 / Time: Around ${timeNum}:00\n` +
@@ -1051,16 +1172,16 @@ function setupNotificationTrigger_() {
   ui.alert('Success', successMsg, ui.ButtonSet.OK);
 }
 
-function deleteNotificationTrigger_(isSilent) {
-  const triggers = ScriptApp.getProjectTriggers();
-  let deleted = false;
+function getNotificationTriggers_() {
+  return ScriptApp.getProjectTriggers().filter(trigger =>
+    trigger.getHandlerFunction() === 'checkAndNotifyPresence'
+  );
+}
 
-  triggers.forEach(trigger => {
-    if (trigger.getHandlerFunction() === 'checkAndNotifyPresence') {
-      ScriptApp.deleteTrigger(trigger);
-      deleted = true;
-    }
-  });
+function deleteNotificationTrigger_(isSilent) {
+  const triggers = getNotificationTriggers_();
+  triggers.forEach(trigger => ScriptApp.deleteTrigger(trigger));
+  const deleted = triggers.length > 0;
 
   const props = PropertiesService.getScriptProperties();
   props.deleteProperty('NOTIFY_EMAIL');
