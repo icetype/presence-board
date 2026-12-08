@@ -49,8 +49,8 @@ Presence Board is designed for small teams that want a simple shared presence bo
 3. スプレッドシートから Apps Script を開きます。
 4. Web アプリとしてデプロイします。
 5. 発行された `/exec` URL を開き、端末名（例：`entrance-ipad`）を入力して「専用URLを生成する」を押します。
-6. その端末で使う場合は「在室ボードを開く」を押します。別の端末で使う場合は、その端末のカメラでQRコードを読み取ります。URLを確認・コピーするには「専用URLを表示」を開きます。
-7. 在室ボードが開いたら、その画面を共有端末のホーム画面またはブックマークに登録します。
+6. その端末で使う場合は「在室管理システムを開く」を押します。別の端末で使う場合は、その端末のカメラでQRコードを読み取ります。URLを確認・コピーするには「専用URLを表示」を開きます。
+7. 開いた画面を共有端末のホーム画面またはブックマークに登録します。
 
 詳しい手順は [管理者マニュアル](https://docs.google.com/document/d/1aLXh18hwadBRDj0TtehTXwS25bgSF0ulCFcEt-WPE2g/) を参照してください。
 
