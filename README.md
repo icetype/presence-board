@@ -1,100 +1,93 @@
 # Presence Board
 
-A lightweight presence board for labs and small teams, built with Google Sheets and Google Apps Script.
+[日本語](#日本語) · [English](#english)
 
-研究室の入口などに共用のタブレットやPCを設置し、メンバーが「名前」と「場所」をタップするだけで、在室状況を表示・記録できるシンプルな在室管理アプリです。Google スプレッドシートをデータベースとして使うため、専用サーバーを用意せずに運用できます。
+## 日本語
 
-## Overview / 概要
+Presence Board は、研究室や小規模なチーム向けの在室管理システムです。入口の共用タブレットやパソコンで自分の名前をタップし、「実験室」「一時外出」「帰宅」などを選ぶと、同じ画面の在室状況が更新されます。帰り際に鍵を閉めてよいか迷ったときも、誰がどこにいるかを確認できます。
 
-Presence Board is designed for small teams that want a simple shared presence board rather than a full attendance or access-control system.
+Google スプレッドシートと Google Apps Script で動作します。メンバーや場所はスプレッドシートで変更でき、操作の履歴は月ごとに記録されます。指定した時刻（日本時間）に、まだ在室しているメンバーをメールで知らせることもできます。
 
-主な用途は、研究室や小規模チームでの「今誰がどこにいるか」の表示と記録です。Google スプレッドシートをデータベースとして使い、名前・場所・現在の在室状態・月別ログを管理します。メンバーが操作する記録画面と現在状況の表示画面は、Google Apps Script の Web アプリとして提供されます。
+### はじめて使うとき
 
-## Quick Start / クイックスタート
+1. [テンプレートスプレッドシート](https://docs.google.com/spreadsheets/d/1rs_7nHPYXUjBowMV9iE3dZaFCQKRNdjUGkJva_h3tdQ/)を開き、**ファイル → コピーを作成** を選びます。アプリのスクリプトも一緒にコピーされます。
+2. コピーしたシートで、`users` にメンバーを、`locations` に使いたい場所や状態を登録します。
+3. **拡張機能 → Apps Script** を開き、**デプロイ → 新しいデプロイ** を選びます。種類に **ウェブアプリ** を指定してデプロイします。
+4. 発行されたウェブアプリのURL（末尾が `/exec`）を開き、端末名（例：`entrance-ipad`）を入力して **専用URLを生成する** を押します。
+5. 今操作している端末で使う場合は **在室管理システムを開く** を押します。別の端末で使う場合は、その端末でQRコードを読み取ります。QRコードはブラウザ内で生成されます。URLをコピーしたいときは **専用URLを表示** を開きます。
+6. 在室状況が表示されたら、その画面を端末のホーム画面に追加するか、ブックマークします。
 
-コピーしてすぐ使えるテンプレートとマニュアルがあります。
+導入や通知の設定は[管理者マニュアル](https://docs.google.com/document/d/1aLXh18hwadBRDj0TtehTXwS25bgSF0ulCFcEt-WPE2g/)、日常の操作は[ユーザーマニュアル](https://docs.google.com/document/d/1Itvdnezfv0nHPGv82CrWNFMA-Yv7f8wXjJzXd3Z2mcs/)を参照してください。
 
-- [テンプレートスプレッドシート](https://docs.google.com/spreadsheets/d/1rs_7nHPYXUjBowMV9iE3dZaFCQKRNdjUGkJva_h3tdQ/)
-- [管理者マニュアル](https://docs.google.com/document/d/1aLXh18hwadBRDj0TtehTXwS25bgSF0ulCFcEt-WPE2g/)
-- [ユーザーマニュアル](https://docs.google.com/document/d/1Itvdnezfv0nHPGv82CrWNFMA-Yv7f8wXjJzXd3Z2mcs/)
+### シートの構成
 
-基本的には、テンプレートスプレッドシートをコピーし、スプレッドシート内の Apps Script を Web アプリとしてデプロイして使います。
-
-## Features / 主な機能
-
-- 名前と場所をタップするだけのシンプルな記録画面
-- 現在の在室状況を同じ画面に表示
-- 月別ログシートへの記録
-- 現在状態用の `current_presence` シート
-- iPad などの共有端末向けの専用URL生成画面
-- QRコードによる端末セットアップ補助
-- 夜間などの在室通知メール
-- Google Sheets だけで管理できるメンバー・場所マスタ
-
-## Sheet Structure / シート構成
-
-テンプレートには主に以下のシートがあります。
-
-| Sheet | Purpose |
+| シート | 内容 |
 | --- | --- |
-| `users` | メンバー一覧。`username`, `name_ja`, `name_en` を管理します。 |
-| `locations` | 場所一覧。`location_id`, `location_ja`, `location_en`, `color`, `icon` を管理します。 |
-| `current_presence` | 現在の在室状態です。通常はアプリが更新します。 |
-| `logs_YYYY_MM` | 月別ログです。保存操作ごとに追記されます。 |
+| `users` | メンバーのID（`username`）と日本語名・英語名（`name_ja`, `name_en`）を登録します。 |
+| `locations` | 場所や状態のID（`location_id`）、日本語名・英語名（`location_ja`, `location_en`）、表示色（`color`）、アイコン（`icon`）を登録します。 |
+| `current_presence` | 各メンバーの現在の在室状況です。アプリが自動で更新し、再構築が必要なときは今月と前月のログを使います。 |
+| `logs_YYYY_MM` | 月別の履歴です。メンバーが場所や状態を登録するたびに1行追加されます。 |
 
-## Deployment / デプロイ手順
+### 運用中のアプリを更新するには
 
-1. テンプレートスプレッドシートをコピーします。
-2. `users` と `locations` を自分の環境に合わせて編集します。
-3. スプレッドシートから Apps Script を開きます。
-4. Web アプリとしてデプロイします。
-5. 発行された `/exec` URL を開き、端末名（例：`entrance-ipad`）を入力して「専用URLを生成する」を押します。
-6. その端末で使う場合は「在室管理システムを開く」を押します。別の端末で使う場合は、その端末のカメラでQRコードを読み取ります。URLを確認・コピーするには「専用URLを表示」を開きます。
-7. 開いた画面を共有端末のホーム画面またはブックマークに登録します。
+今のスプレッドシートと履歴を引き継いで更新できます。
 
-詳しい手順は [管理者マニュアル](https://docs.google.com/document/d/1aLXh18hwadBRDj0TtehTXwS25bgSF0ulCFcEt-WPE2g/) を参照してください。
+1. 運用中のスプレッドシートで **拡張機能 → Apps Script** を開きます。
+2. GitHub で [Code.gs](Code.gs)（サーバー側の処理）と [Index.html](Index.html)（操作画面）を開きます。それぞれ **Raw** から全文をコピーし、Apps Script の同名ファイルの内容を置き換えて保存します。
+3. **デプロイ → デプロイを管理** で運用中のウェブアプリを選び、鉛筆のアイコンを押します。**バージョン** で **新バージョン** を選び、**デプロイ** を押します。
+4. 共用端末でいつもの画面を再読み込みします。登録済みのURLはそのまま使えます。
 
-## Repository Files / リポジトリ構成
+### 運用メモ
 
-| File | Description |
+- ウェブアプリを一般公開すると、URLを知っている人は在室状況を閲覧・更新できます。
+- 画面の文字とアイコンのフォントは外部から読み込みます。
+- 利用には Google Apps Script と Google スプレッドシートの上限が適用されます。
+
+### ライセンス
+
+[MITライセンス](LICENSE)で公開しています。
+
+## English
+
+Presence Board helps labs and small teams see who is where. On a shared tablet or computer at the entrance, members tap their name and choose a location or status such as “In the lab,” “Stepped out,” or “Gone home.” The list updates on the same screen, so the last person at the door can check whether someone plans to return before locking up.
+
+The app runs on Google Sheets and Google Apps Script. You can edit the list of members and locations in the spreadsheet. The app keeps a monthly log of updates and can email you if anyone is still marked as present at a time you specify (Japan Standard Time).
+
+### First-time setup
+
+1. Open the [spreadsheet template](https://docs.google.com/spreadsheets/d/1rs_7nHPYXUjBowMV9iE3dZaFCQKRNdjUGkJva_h3tdQ/) and choose **File → Make a copy**. The copy includes the app’s script.
+2. In your copy, add members to `users` and the locations or statuses you want to offer to `locations`.
+3. Open **Extensions → Apps Script**, then choose **Deploy → New deployment**. Select **Web app** as the deployment type and deploy it.
+4. Open the web app URL ending in `/exec`. Enter a device name such as `entrance-ipad` and select **Generate**.
+5. To use the current device, select **在室管理システムを開く** (Open Presence Board). To use another device, scan the QR code with that device. The setup page generates the code in your browser. To copy the URL, expand **専用URLを表示** (Show device URL).
+6. When the status list appears, add that page to the device’s home screen or bookmark it.
+
+The [administrator guide](https://docs.google.com/document/d/1aLXh18hwadBRDj0TtehTXwS25bgSF0ulCFcEt-WPE2g/) covers setup and email notifications. The [user guide](https://docs.google.com/document/d/1Itvdnezfv0nHPGv82CrWNFMA-Yv7f8wXjJzXd3Z2mcs/) covers everyday use. Both guides are in Japanese.
+
+### Spreadsheet tabs
+
+| Tab | Contents |
 | --- | --- |
-| `Code.gs` | Google Apps Script のサーバー側コードです。 |
-| `Index.html` | Web アプリのUIです。 |
+| `users` | Each member’s ID (`username`) and their Japanese and English names (`name_ja`, `name_en`). |
+| `locations` | The ID (`location_id`), Japanese and English labels (`location_ja`, `location_en`), display color (`color`), and icon (`icon`) for each location or status. |
+| `current_presence` | Each member’s current status. The app updates it automatically and uses logs from the current and previous calendar months if it needs to rebuild it. |
+| `logs_YYYY_MM` | A monthly log. The app adds a row each time a member records a location or status. |
 
-## Update / アップデート手順
+### Updating an existing installation
 
-すでに運用している Presence Board を最新版にする場合は、スプレッドシートはそのまま残し、Apps Script のコードだけを差し替えます。
+You can update the app and keep your existing spreadsheet and logs.
 
-1. このリポジトリの `Code.gs` と `Index.html` を開き、それぞれ **Raw** から全文をコピーします。
-2. 運用中の Google スプレッドシートを開き、**拡張機能 → Apps Script** を選びます。
-3. Apps Script エディタで `Code.gs` を開き、内容を GitHub の最新版に置き換えます。
-4. 同じように `Index.html` も最新版に置き換えます。
-5. フロッピーディスクアイコンを押して保存します。
-6. 右上の **デプロイ → 「デプロイを管理」** を開きます。(「新しいデプロイ」ではありません。)
-7. 既存の Web アプリの右側にある編集アイコン（鉛筆アイコン）を押します。
-8. **バージョン** で **新バージョン** を選び、**デプロイ** します。
-9. 既存の `/exec` URL をリロードします。
+1. In the spreadsheet you already use, open **Extensions → Apps Script**.
+2. On GitHub, open [Code.gs](Code.gs) (server code) and [Index.html](Index.html) (user interface). For each file, select **Raw**, copy the full contents, and replace the contents of the matching file in Apps Script. Save both files.
+3. Choose **Deploy → Manage deployments**, select your existing web app, and click the pencil icon. Under **Version**, choose **New version**, then select **Deploy**.
+4. Reload the app on the shared device. Your existing device URL still works.
 
-## Security / Privacy Notes / セキュリティとプライバシーに関する注意
+### Operating notes
 
-This app is designed as a lightweight presence board for small teams. It is not intended for strict access control, attendance tracking, or security auditing.
+- If you make the web app public, anyone with the URL can view and update the board.
+- The app loads text and icon fonts from external providers.
+- Google Apps Script and Google Sheets usage limits apply.
 
-このアプリは、小規模チーム向けの簡易的な在室状況表示ツールです。厳密なアクセス制御、勤怠管理、監査記録を目的としたものではありません。
+### License
 
-Access control depends on the Google Apps Script web app deployment settings. If the web app is made accessible to anyone with the URL, anyone who obtains the URL may be able to submit presence updates.
-
-アクセス制御は、Google Apps Script の Web アプリのデプロイ設定に依存します。「URLを知っている全員」がアクセスできる設定にすると、URLを入手した第三者が在室状況を更新できる可能性があります。
-
-The setup page generates the QR code in the browser. The terminal URL is not sent to a QR service. The app loads its web fonts and icon font from external providers.
-
-セットアップ画面のQRコードはブラウザ内で生成します。端末の専用URLが外部のQRコード生成サービスに送られることはありません。文字とアイコンのフォントは外部から読み込みます。
-
-## Operational Notes / 運用上の注意
-
-- 通知トリガーは `Asia/Tokyo` 固定です。意図しない時刻に通知されるのを避けるためです。
-- `current_presence` の再構築は直近2か月分のログを対象にしています。ログシートが増えた場合の処理時間を抑えるためです。
-- Google Apps Script と Google Sheets の実行制限に依存します。大規模な入退室管理システムではなく、小規模チーム向けです。
-
-## License / ライセンス
-
-This project is released under the MIT License. See [LICENSE](LICENSE) for details.
+Presence Board is available under the [MIT License](LICENSE).
