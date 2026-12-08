@@ -72,9 +72,8 @@
       user-select: auto;
     }
 
-    .errorText,
     .resultSub,
-    #generatedUrlLink {
+    .setupFullUrl {
       -webkit-user-select: text;
       user-select: text;
     }
@@ -808,128 +807,128 @@
       50% { opacity: 0.82; transform: translateX(2px) scale(1); }
     }
 
-    .errorWrap {
-      width: 100%;
+    .setupPage {
+      --gutter: clamp(8px, 2vmin, 20px);
       height: 100%;
-      display: flex;
-      align-items: flex-start;
-      justify-content: center;
-      padding: 32px 20px 20px;
+      height: 100dvh;
       overflow: auto;
+      padding: max(var(--gutter), env(safe-area-inset-top))
+               max(var(--gutter), env(safe-area-inset-right))
+               max(var(--gutter), env(safe-area-inset-bottom))
+               max(var(--gutter), env(safe-area-inset-left));
     }
 
-    .errorBox {
-      width: min(760px, 100%);
-      margin-inline: auto;
-      text-align: center;
+    .setupCard {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      width: min(100%, 740px);
+      margin: 0 auto;
+      padding: clamp(8px, 2.5vmin, 24px);
       background: var(--panel);
-      padding: 30px;
-      border-radius: 28px;
       border: 1px solid var(--line);
-      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+      border-radius: var(--radius);
+      text-align: center;
     }
 
-    .errorTitle {
-      font-size: 30px;
-      font-weight: 600;
-      line-height: 1.35;
-      margin-bottom: 16px;
-      color: var(--text);
+    .setupMain {
+      width: 100%;
+      min-width: 0;
     }
 
-    .errorText {
-      font-size: 18px;
-      line-height: 1.7;
+    .setupTitle {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: center;
+      column-gap: .45em;
+      margin: 0 0 12px;
+      font-size: clamp(20px, 3vw, 26px);
+      line-height: 1.25;
+    }
+
+    .setupTitle .en-text {
+      font-size: .65em;
+      font-weight: 500;
       color: var(--sub);
-      word-break: break-word;
     }
 
-    /* Setup page styles */
     .setupStep {
       display: flex;
       flex-direction: column;
       align-items: center;
-    }
-
-    .setupStep > * {
-      max-width: 100%;
-    }
-
-    .setupInputWrap {
-      margin-top: 20px;
+      gap: 10px;
+      font-size: 16px;
+      line-height: 1.5;
     }
 
     .setupInput {
-      width: 100%;
-      max-width: 320px;
-      padding: 14px;
-      font-size: 20px;
+      width: min(100%, 320px);
+      padding: 12px;
+      font: inherit;
       border: 2px solid var(--line);
-      border-radius: 16px;
+      border-radius: 12px;
       text-align: center;
-      outline: none;
-      font-family: inherit;
-    }
-
-    .setupGenerateWrap {
-      margin-top: 24px;
     }
 
     .setupGenerateBtn {
       min-height: 60px;
       font-size: 20px;
       padding: 0 40px;
-      margin: 0 auto;
     }
 
-    .setupReadyMessage {
-      color: var(--ok);
-      font-size: 24px;
-      margin-bottom: 12px;
+    .setupOpenLink {
+      display: inline-block;
+      padding: 10px 20px;
+      min-height: 44px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: white;
+      font-weight: 600;
+      text-decoration: none;
     }
 
     .setupInstructions {
-      margin-bottom: 24px;
+      margin: 0;
+      color: var(--sub);
     }
 
-    .setupInstructions .highlight {
-      color: var(--danger);
+    .setupUrlDetails {
+      max-width: 100%;
+      font-size: 14px;
     }
 
-    .setupUrlLink {
-      display: block;
-      background: #eff6ff;
-      padding: 16px;
-      border-radius: 16px;
-      border: 2px dashed var(--accent2);
-      word-break: break-all;
-      font-size: 18px;
+    .setupUrlDetails summary {
+      cursor: pointer;
+      padding: 4px;
       color: var(--accent2);
-      margin-bottom: 24px;
-      text-decoration: underline;
     }
 
-    .setupQrLabel {
+    .setupFullUrl {
+      display: block;
+      overflow-wrap: anywhere;
+      margin-top: 4px;
+    }
+
+    .setupQr {
+      max-width: 100%;
       font-size: 14px;
       color: var(--sub);
-      margin-bottom: 8px;
     }
 
     .setupQrImage {
+      display: block;
       max-width: 100%;
       height: auto;
+      margin: 0 auto 4px;
       image-rendering: pixelated;
-      margin-bottom: 10px;
-      border: 2px solid var(--line);
-      border-radius: 16px;
-      padding: 6px;
-      background: var(--panel);
     }
 
-    .setupQrNote {
-      font-size: 12px;
-      color: var(--sub);
-      line-height: 1.5;
+    @media (min-width: 500px) {
+      .setupCard { flex-direction: row; }
+      .setupMain { flex: 1; }
+      .setupQr { max-width: 45%; }
     }
 
     .flyingCardGhost {
@@ -1068,8 +1067,6 @@
       .savingPresenceMembers { padding-left: 0; }
       .savingPresenceView { padding-bottom: 4px; }
 
-      .errorTitle { font-size: 24px; }
-      .errorText { font-size: 16px; }
       .presenceSizeBtn, .sizeBtn { width: 26px; height: 26px; font-size: 15px; }
     }
     @media (max-width: 900px) {
@@ -1078,8 +1075,8 @@
   </style>
 </head>
 <body>
-  <div class="container">
-    <? if (hasTerminal) { ?>
+  <? if (hasTerminal) { ?>
+    <div class="container">
       <div class="appPanel">
         <div id="connectionNotice" class="connectionNotice hidden" role="status" aria-live="polite"></div>
         <div class="mainArea">
@@ -1156,120 +1153,97 @@
 
         </div>
       </div>
-    <? } else { ?>
-      <div class="errorWrap">
-        <div class="errorBox">
-          <div class="errorTitle">
-            <span class="ja-text">端末のセットアップ</span><br><span class="en-text">Terminal Setup</span>
-          </div>
-
+    </div>
+  <? } else { ?>
+    <main class="setupPage">
+      <div class="setupCard">
+        <div class="setupMain">
+          <h1 class="setupTitle">
+            <span>端末のセットアップ</span><span class="en-text" lang="en">Terminal Setup</span>
+          </h1>
           <div id="setupStep1" class="setupStep">
-            <div class="errorText">
-              新しい端末の名前を半角英数字で入力してください。
-            </div>
-            <div class="setupInputWrap">
-              <input
-                type="text"
-                id="setupTerminalName" maxlength="64"
-                class="setupInput"
-                placeholder="例: entrance-ipad"
-              >
-            </div>
-            <div class="setupGenerateWrap">
-              <button type="button" class="btn setupGenerateBtn" id="generateUrlBtn">
-                <span class="btn-main-line">専用URLを生成する</span>
-                <span class="btn-sub-line en-text">Generate</span>
-              </button>
-            </div>
+            <label for="setupTerminalName">新しい端末の名前を半角英数字で入力してください。</label>
+            <input type="text" id="setupTerminalName" maxlength="64" class="setupInput" placeholder="例: entrance-ipad">
+            <button type="button" class="btn setupGenerateBtn" id="generateUrlBtn">
+              <span class="btn-main-line">専用URLを生成する</span>
+              <span class="btn-sub-line en-text" lang="en">Generate</span>
+            </button>
           </div>
-
           <div id="setupStep2" class="setupStep hidden">
-            <div class="setupReadyMessage">
-              ✅ 準備完了まであと一歩です！
-            </div>
-            <div class="errorText setupInstructions">
-              以下のリンクを押してアプリを開き、<br>
-              <span class="highlight">開いた先の画面</span>を「ホーム画面に追加」<br>または「ブックマーク」してください。
-            </div>
-
-            <a
-              id="generatedUrlLink"
-              href="#"
-              target="_top"
-              class="setupUrlLink"
-            ></a>
-
-            <div id="setupQr" hidden>
-              <div class="setupQrLabel">
-                別の端末で開く場合はQRコードをスキャン
-              </div>
-              <img id="qrCodeImage" alt="端末専用URLのQRコード" class="setupQrImage">
-            </div>
-            <div class="setupQrNote">
-              QRコードを読み取れない場合は、上のリンクから開いてください。
-            </div>
+            <a id="generatedUrlLink" href="#" target="_top" class="setupOpenLink">在室ボードを開く</a>
+            <p class="setupInstructions">開いた画面をホーム画面に追加するか、ブックマークしてください。</p>
+            <details class="setupUrlDetails">
+              <summary>専用URLを表示</summary>
+              <a id="setupFullUrl" target="_top" class="setupFullUrl"></a>
+            </details>
           </div>
-
-          <script>
-            const BASE_URL = <?!= appUrlRaw || '""' ?>;
-
-            function showSetupQr(url) {
-              const section = document.getElementById('setupQr');
-              section.hidden = true;
-              try {
-                const qr = qrcode(0, 'M');
-                qr.addData(url, 'Byte');
-                qr.make();
-                const image = document.getElementById('qrCodeImage');
-                image.onload = () => { section.hidden = false; };
-                // Three whole pixels per module, plus the encoder's four-module quiet zone.
-                image.src = qr.createDataURL(3);
-              } catch (err) {
-                console.warn('Could not generate setup QR code', err);
-              }
-            }
-
-            function generateUrl() {
-              const val = document.getElementById('setupTerminalName').value.trim();
-              if (!val) {
-                alert('端末名を入力してください。\nPlease enter a terminal name.');
-                return;
-              }
-              if (!/^[a-zA-Z0-9_-]{1,64}$/.test(val)) {
-                alert('端末名は半角英数字、ハイフン(-)、アンダースコア(_)で64文字以内にしてください。\nUse up to 64 letters, numbers, hyphens (-), or underscores (_).');
-                return;
-              }
-              const finalUrl = BASE_URL + '?terminal=' + encodeURIComponent(val);
-              const linkEl = document.getElementById('generatedUrlLink');
-              linkEl.href = finalUrl;
-              linkEl.textContent = finalUrl;
-              document.getElementById('setupStep1').classList.add('hidden');
-              document.getElementById('setupStep2').classList.remove('hidden');
-              showSetupQr(finalUrl);
-            }
-
-            document.addEventListener('DOMContentLoaded', () => {
-              const input = document.getElementById('setupTerminalName');
-              const button = document.getElementById('generateUrlBtn');
-
-              if (button) {
-                button.addEventListener('click', generateUrl);
-              }
-
-              if (input) {
-                input.addEventListener('keydown', e => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    generateUrl();
-                  }
-                });
-              }
-            });
-          </script>
+        </div>
+        <div id="setupQr" class="setupQr" hidden>
+          <img id="qrCodeImage" alt="端末専用URLのQRコード" class="setupQrImage">
+          <div>別の端末で開くにはスキャン</div>
         </div>
       </div>
-    <? } ?>
-  </div>
+    </main>
+    <script>
+      const BASE_URL = <?!= appUrlRaw || '""' ?>;
+
+      function showSetupQr(url) {
+        const section = document.getElementById('setupQr');
+        section.hidden = true;
+        try {
+          const qr = qrcode(0, 'M');
+          qr.addData(url, 'Byte');
+          qr.make();
+          const image = document.getElementById('qrCodeImage');
+          image.onload = () => { section.hidden = false; };
+          // Three whole pixels per module, plus the encoder's four-module quiet zone.
+          image.src = qr.createDataURL(3);
+        } catch (err) {
+          console.warn('Could not generate setup QR code', err);
+        }
+      }
+
+      function generateUrl() {
+        const val = document.getElementById('setupTerminalName').value.trim();
+        if (!val) {
+          alert('端末名を入力してください。\nPlease enter a terminal name.');
+          return;
+        }
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(val)) {
+          alert('端末名は半角英数字、ハイフン(-)、アンダースコア(_)で64文字以内にしてください。\nUse up to 64 letters, numbers, hyphens (-), or underscores (_).');
+          return;
+        }
+        const finalUrl = BASE_URL + '?terminal=' + encodeURIComponent(val);
+        const linkEl = document.getElementById('generatedUrlLink');
+        linkEl.href = finalUrl;
+        const fullUrl = document.getElementById('setupFullUrl');
+        fullUrl.href = finalUrl;
+        fullUrl.textContent = finalUrl;
+        document.getElementById('setupStep1').classList.add('hidden');
+        document.getElementById('setupStep2').classList.remove('hidden');
+        linkEl.focus();
+        showSetupQr(finalUrl);
+      }
+
+      document.addEventListener('DOMContentLoaded', () => {
+        const input = document.getElementById('setupTerminalName');
+        const button = document.getElementById('generateUrlBtn');
+
+        if (button) {
+          button.addEventListener('click', generateUrl);
+        }
+
+        if (input) {
+          input.addEventListener('keydown', e => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              generateUrl();
+            }
+          });
+        }
+      });
+    </script>
+  <? } ?>
 
   <? if (hasTerminal) { ?>
   <script>

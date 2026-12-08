@@ -48,8 +48,9 @@ Presence Board is designed for small teams that want a simple shared presence bo
 2. `users` と `locations` を自分の環境に合わせて編集します。
 3. スプレッドシートから Apps Script を開きます。
 4. Web アプリとしてデプロイします。
-5. 発行された `/exec` URL を開き、端末名を入力して専用URLを生成します。
-6. 共有端末のホーム画面やブックマークに登録します。
+5. 発行された `/exec` URL を開き、端末名（例：`entrance-ipad`）を入力して「専用URLを生成する」を押します。
+6. その端末で使う場合は「在室ボードを開く」を押します。別の端末で使う場合は、その端末のカメラでQRコードを読み取ります。URLを確認・コピーするには「専用URLを表示」を開きます。
+7. 在室ボードが開いたら、その画面を共有端末のホーム画面またはブックマークに登録します。
 
 詳しい手順は [管理者マニュアル](https://docs.google.com/document/d/1aLXh18hwadBRDj0TtehTXwS25bgSF0ulCFcEt-WPE2g/) を参照してください。
 
@@ -84,15 +85,14 @@ Access control depends on the Google Apps Script web app deployment settings. If
 
 アクセス制御は、Google Apps Script の Web アプリのデプロイ設定に依存します。「URLを知っている全員」がアクセスできる設定にすると、URLを入手した第三者が在室状況を更新できる可能性があります。
 
-The app may load external resources such as web fonts, icon fonts, and a QR-code generation service. If your environment requires fully internal operation, review or replace these external dependencies.
+The setup page generates the QR code in the browser. The terminal URL is not sent to a QR service. The app loads its web fonts and icon font from external providers.
 
-このアプリは、Webフォント、アイコンフォント、QRコード生成サービスなどの外部リソースを読み込む場合があります。完全に内部ネットワーク内で運用する必要がある場合は、これらの外部依存を確認し、必要に応じて置き換えてください。
+セットアップ画面のQRコードはブラウザ内で生成します。端末の専用URLが外部のQRコード生成サービスに送られることはありません。文字とアイコンのフォントは外部から読み込みます。
 
 ## Operational Notes / 運用上の注意
 
 - 通知トリガーは `Asia/Tokyo` 固定です。意図しない時刻に通知されるのを避けるためです。
 - `current_presence` の再構築は直近2か月分のログを対象にしています。ログシートが増えた場合の処理時間を抑えるためです。
-- セットアップ画面のQRコード生成には外部サービス `api.qrserver.com` を使っています。表示されない場合はURLを直接開いてください。
 - Google Apps Script と Google Sheets の実行制限に依存します。大規模な入退室管理システムではなく、小規模チーム向けです。
 
 ## License / ライセンス
